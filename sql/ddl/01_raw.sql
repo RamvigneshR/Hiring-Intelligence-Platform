@@ -1,4 +1,3 @@
--- Active: 1785217612835@@localhost@5432@hiring_platform_prod
 create schema if not exists raw;
 
 create table if not exists raw.raw_jobs (

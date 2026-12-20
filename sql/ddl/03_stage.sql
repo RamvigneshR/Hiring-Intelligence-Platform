@@ -1,4 +1,18 @@
--- Active: 1780412979706@@localhost@5432@hiring_platform_prod
+create schema if not exists stage;
+
+create table if not exists stage.load_stage_jobs (
+    id serial primary key,
+    job_id text,
+    role text,
+    description text,
+    company_name text,
+    location text,
+    is_remote boolean,
+    source_url text,
+    posted_time text,
+    run_date date,
+    dss_load_time timestamptz default now()
+);
 create schema if not exists stage;
 
 create table if not exists stage.stage_jobs (
@@ -25,7 +39,7 @@ create index if not exists idx_stage_jobs_company on stage.stage_jobs(company_na
 create index if not exists idx_stage_jobs_posted_date_key on stage.stage_jobs(posted_date_key);
 create index if not exists idx_stage_jobs_run_date on stage.stage_jobs(run_date);
 
---select * from stage.stage_jobs;
+--select * from stage.load_stage_jobs;
 
 
 create table if not exists stage.stage_fact_jobs (
