@@ -1,0 +1,34 @@
+version: 2
+
+models:
+  - name: dim_companies
+    description: "Dimension table containing deduplicated company entities."
+    columns:
+      - name: company_id
+        description: "Primary key surrogate hash."
+        tests:
+          - unique
+          - not_null
+      - name: company_name
+        description: "Company display name."
+        tests:
+          - not_null
+
+  - name: fct_jobs
+    description: "Fact table containing individual job postings."
+    columns:
+      - name: job_id
+        description: "Primary key natural job ID."
+        tests:
+          - unique
+          - not_null
+      - name: company_id
+        description: "Foreign key referencing dim_companies."
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_companies')
+              field: company_id
+      - name: run_date
+        tests:
+          - not_null

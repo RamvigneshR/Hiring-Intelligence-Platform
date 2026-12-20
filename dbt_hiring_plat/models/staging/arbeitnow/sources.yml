@@ -1,0 +1,9 @@
+version: 2
+
+sources:
+  - name: raw_stage
+    schema: stage
+    description: "Staging database schema populated by Airflow"
+    tables:
+      - name: stage_jobs
+        description: "Raw stage jobs data loaded from Arbeitnow API."
