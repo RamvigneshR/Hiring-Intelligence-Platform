@@ -13,18 +13,16 @@ from pipeline.transform.clean_stage_jobs import clean_stage_jobs
 def stage_pipeline():
 
     @task
-    def load_stage_task(start_date: str = None, end_date: str = None):
-        start_date = datetime.now(timezone.utc).strftime("%Y%m%d")
-        end_date = datetime.now(timezone.utc).strftime("%Y%m%d")
-        print(f"Loading stage database records for range: {start_date} to {end_date}")        
-        load_stage_jobs(start_date=start_date, end_date=end_date)
+    def load_stage_task(ds_nodash: str = None):
+        target_date = ds_nodash or datetime.now(timezone.utc).strftime("%Y%m%d")
+        load_stage_jobs(start_date=target_date, end_date=target_date)
+        return target_date
 
     @task
-    def clean_stage_task(start_date: str = None, end_date: str = None):
-        start_date = datetime.now(timezone.utc).strftime("%Y%m%d")
-        end_date = datetime.now(timezone.utc).strftime("%Y%m%d")
-        print(f"Cleaning stage database records for range: {start_date} to {end_date}")
-        clean_stage_jobs(start_date=start_date, end_date=end_date)
+    def clean_stage_task(ds_nodash: str = None):
+        target_date = ds_nodash or datetime.now(timezone.utc).strftime("%Y%m%d")
+        print(f"Cleaning stage database records for range: {target_date} to {target_date}")
+        clean_stage_jobs(start_date=target_date, end_date=target_date)
 
     # Wire dependencies via the run_date token
     load_stage_task() >> clean_stage_task()

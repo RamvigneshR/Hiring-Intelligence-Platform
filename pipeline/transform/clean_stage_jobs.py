@@ -111,7 +111,7 @@ def clean_stage_jobs(start_date: str, end_date: str) -> int:
             text("""
                 SELECT job_id, company_name, role, location, is_remote,
                        posted_time, description, source_url, run_date
-                FROM load.load_stage_jobs
+                FROM stage.load_stage_jobs
                 WHERE run_date BETWEEN :start_date AND :end_date
             """),
             {"start_date": start_date, "end_date": end_date},
