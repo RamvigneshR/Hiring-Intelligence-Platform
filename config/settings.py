@@ -2,11 +2,10 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
-BASE_DIR = Path(__file__).resolve().parent.parent #baseconfig is written here such that this path can be used in any file to get the base diectory
+BASE_DIR = Path(__file__).resolve().parent.parent 
+ENV = os.getenv("ENV")
 
-ENV = os.getenv("ENV", "dev")
-
-env_path = BASE_DIR / f".env.{ENV}"
+env_path = BASE_DIR / f".env"
 load_dotenv(dotenv_path=env_path, override=True)
 
 # Database Configuration
