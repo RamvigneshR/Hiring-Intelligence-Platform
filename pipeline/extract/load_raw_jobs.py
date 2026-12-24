@@ -1,89 +1,82 @@
+import io
 import json
-import os
-from sqlalchemy import text
 from datetime import datetime, timezone
+
+import pandas as pd
+from sqlalchemy import text
+
 from config.db import get_engine
-from config.settings import STORAGE_PATH, validate
+from config.settings import S3_BUCKET_NAME, validate
 from utils.logger import get_logger
+from utils.s3_client import get_s3_client
 
 
-def get_unloaded_files(conn, run_date: str):
-    all_files = [
-        os.path.join(STORAGE_PATH, f)
-        for f in os.listdir(STORAGE_PATH)
-        if f.startswith(f"jobs_{run_date}")
-    ]
-    if not all_files:
-        return []
+def get_unloaded_keys(conn, s3, run_date: str) -> list[str]:
+    prefix = f"raw/years={run_date[:4]}/months={run_date[4:6]}/days={run_date[6:8]}/"
+    items = s3.list_objects_v2(Bucket=S3_BUCKET_NAME, Prefix=prefix).get("Contents", [])
+    all_keys = [i["Key"] for i in items if i["Key"].endswith(".parquet")]
 
-    loaded = conn.execute(
-        text("SELECT file_path FROM raw.etl_file_load WHERE layer='raw' AND status='success' AND run_date=:run_date"),
-        {"run_date": run_date},
-    ).fetchall()
-    loaded_paths = {row[0] for row in loaded}
-
-    return [f for f in all_files if f not in loaded_paths]
+    loaded = {
+        row[0]
+        for row in conn.execute(
+            text("SELECT file_path FROM raw.etl_file_load WHERE layer='raw' AND status='success' AND run_date=:d"),
+            {"d": run_date},
+        )
+    }
+    return [k for k in all_keys if f"s3://{S3_BUCKET_NAME}/{k}" not in loaded]
 
 
 def load_raw_jobs(run_date: str) -> int:
     validate()
     logger = get_logger("load_raw_jobs", run_date)
-    engine = get_engine()
+    s3 = get_s3_client()
     total_rows = 0
 
-    with engine.begin() as conn:
-        files = get_unloaded_files(conn, run_date)
-        if not files:
-            logger.info(f"No new files to load for run_date={run_date}")
+    with get_engine().begin() as conn:
+        keys = get_unloaded_keys(conn, s3, run_date)
+        if not keys:
+            logger.info(f"No new S3 files for run_date={run_date}")
             return 0
 
-        for file_path in files:
-            page = file_path.split("_page_")[1].split(".")[0]
-            try:
-                with open(file_path, "r") as f:
-                    data = json.load(f)
+        for key in keys:
+            s3_uri = f"s3://{S3_BUCKET_NAME}/{key}"
+            body = s3.get_object(Bucket=S3_BUCKET_NAME, Key=key)["Body"].read()
+            df = pd.read_parquet(io.BytesIO(body))
+            records = df.where(pd.notnull(df), None).to_dict(orient="records")
 
-                rows_this_file = 0
-                for job in data.get("data", []):
-                    conn.execute(
-                        text("""
-                            INSERT INTO raw.raw_jobs (job_id, payload, page, run_date)
-                            VALUES (:job_id, CAST(:payload AS jsonb), :page, :run_date)
-                            ON CONFLICT (job_id, run_date) DO NOTHING
-                        """),
-                        {"job_id": job.get("slug"), "payload": json.dumps(job),
-                         "page": page, "run_date": run_date},
-                    )
-                    rows_this_file += 1
+            rows = [
+                {
+                    "job_id": job.get("slug"),
+                    "payload": json.dumps(job, default=str),
+                    "page": 1,
+                    "run_date": run_date,
+                }
+                for job in records
+            ]
 
-                conn.execute(
-                    text("""
-                        INSERT INTO raw.etl_file_load (file_path, run_date, layer, status, row_count)
-                        VALUES (:file_path, :run_date, 'raw', 'success', :row_count)
-                        ON CONFLICT (file_path) DO UPDATE
-                        SET status='success', row_count=:row_count, loaded_at=now()
-                    """),
-                    {"file_path": file_path, "run_date": run_date, "row_count": rows_this_file},
-                )
-                total_rows += rows_this_file
-                logger.info(f"Loaded {file_path}: {rows_this_file} rows")
-
-            except Exception as e:
-                conn.execute(
-                    text("""
-                        INSERT INTO raw.etl_file_load (file_path, run_date, layer, status, row_count)
-                        VALUES (:file_path, :run_date, 'raw', 'failed', 0)
-                        ON CONFLICT (file_path) DO UPDATE SET status='failed', loaded_at=now()
-                    """),
-                    {"file_path": file_path, "run_date": run_date},
-                )
-                logger.error(f"Failed loading {file_path}: {e}")
-                raise
+            conn.execute(
+                text("""
+                    INSERT INTO raw.raw_jobs (job_id, payload, page, run_date)
+                    VALUES (:job_id, CAST(:payload AS jsonb), :page, :run_date)
+                    ON CONFLICT (job_id, run_date) DO NOTHING
+                """),
+                rows,
+            )
+            conn.execute(
+                text("""
+                    INSERT INTO raw.etl_file_load (file_path, run_date, layer, status, row_count)
+                    VALUES (:path, :run_date, 'raw', 'success', :count)
+                    ON CONFLICT (file_path) DO UPDATE
+                    SET status='success', row_count=:count, loaded_at=now()
+                """),
+                {"path": s3_uri, "run_date": run_date, "count": len(rows)},
+            )
+            total_rows += len(rows)
+            logger.info(f"Loaded {s3_uri}: {len(rows)} rows")
 
     logger.info(f"Total loaded for run_date={run_date}: {total_rows} rows")
     return total_rows
 
 
 if __name__ == "__main__":
-    run_date = datetime.now(timezone.utc).strftime("%Y%m%d")
-    load_raw_jobs(run_date)
+    load_raw_jobs(datetime.now(timezone.utc).strftime("%Y%m%d"))
